@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>KOS 实时监控 · 合约行情趋势 | koringz</title>
+<meta name="description" content="基于币安公共行情 WebSocket 与腾讯财经 A 股接口的实时 K 线监控、交易信号、逐仓模拟盘与开单预测工具。免费调用，无需 API Key。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1119'/%3E%3Cpath d='M6 22l6-7 5 4 9-11' fill='none' stroke='%2300e5a0' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#080c12; --bg2:#0b1119; --panel:#101823; --panel2:#131d2a;
+    --line:#1d2a3a; --line2:#26374b;
+    --txt:#e8f0f8; --muted:#8fa2b8; --dim:#63768d;
+    --a:#00e5a0; --b:#3b9dff; --purple:#a78bfa; --gold:#f0b90b; --red:#ff5c7c;
+    --grad:linear-gradient(115deg,#00e5a0 0%,#22c1e0 45%,#3b9dff 100%);
+    --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Hiragino Sans GB",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:var(--bg); color:var(--txt); font-family:var(--sans);
+    line-height:1.7; -webkit-font-smoothing:antialiased; overflow-x:hidden;
+  }
+  body::before{
+    content:""; position:fixed; inset:0; z-index:-2; pointer-events:none;
+    background:
+      radial-gradient(900px 520px at 78% -8%, rgba(0,229,160,.13), transparent 65%),
+      radial-gradient(760px 520px at 8% 12%, rgba(59,157,255,.12), transparent 65%),
+      radial-gradient(700px 500px at 50% 105%, rgba(167,139,250,.07), transparent 70%);
+  }
+  body::after{
+    content:""; position:fixed; inset:0; z-index:-1; pointer-events:none; opacity:.35;
+    background-image:linear-gradient(rgba(255,255,255,.022) 1px,transparent 1px),
+                     linear-gradient(90deg,rgba(255,255,255,.022) 1px,transparent 1px);
+    background-size:44px 44px;
+    mask-image:linear-gradient(to bottom,#000,transparent 85%);
+  }
+  a{color:inherit;text-decoration:none}
+  .wrap{width:min(1120px,calc(100% - 40px));margin:0 auto}
+
+  /* ---------- 顶栏 ---------- */
+  header{
+    position:sticky; top:0; z-index:50; backdrop-filter:blur(14px);
+    background:rgba(8,12,18,.82); border-bottom:1px solid var(--line);
+  }
+  .nav{height:64px;display:flex;align-items:center;gap:28px}
+  .brand{display:flex;align-items:center;gap:11px;font-weight:700;letter-spacing:.4px;white-space:nowrap}
+  .brand .mark{
+    width:30px;height:30px;border-radius:8px;display:grid;place-items:center;
+    background:var(--grad);box-shadow:0 4px 18px rgba(0,229,160,.28);
+  }
+  .brand .mark svg{width:19px;height:19px}
+  .brand span{font-size:15px}
+  .brand small{color:var(--dim);font-weight:500;font-size:11px;font-family:var(--mono);margin-left:2px}
+  .nav-links{display:flex;gap:22px;margin-left:auto;align-items:center}
+  .nav-links a{font-size:13.5px;color:var(--muted);transition:color .2s}
+  .nav-links a:hover{color:var(--a)}
+  .nav-gh{
+    display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border:1px solid var(--line2);
+    border-radius:8px;font-size:13px;color:var(--txt);transition:.2s;white-space:nowrap;
+  }
+  .nav-gh:hover{border-color:var(--a);color:var(--a);background:rgba(0,229,160,.06)}
+  .nav-gh svg{width:15px;height:15px;fill:currentColor}
+
+  /* ---------- Hero ---------- */
+  .hero{padding:78px 0 62px;display:grid;grid-template-columns:1.05fr .95fr;gap:52px;align-items:center}
+  .eyebrow{
+    display:inline-flex;align-items:center;gap:9px;font-family:var(--mono);font-size:11.5px;
+    letter-spacing:1.5px;text-transform:uppercase;color:var(--a);
+    border:1px solid rgba(0,229,160,.28);background:rgba(0,229,160,.06);
+    padding:6px 12px;border-radius:100px;margin-bottom:24px;
+  }
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--a);box-shadow:0 0 0 0 rgba(0,229,160,.6);animation:pulse 2.2s infinite}
+  @keyframes pulse{70%{box-shadow:0 0 0 9px rgba(0,229,160,0)}100%{box-shadow:0 0 0 0 rgba(0,229,160,0)}}
+  h1{font-size:clamp(34px,4.6vw,54px);line-height:1.18;margin:0 0 20px;letter-spacing:-1px;font-weight:800}
+  h1 em{font-style:normal;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .lede{font-size:16px;color:var(--muted);max-width:520px;margin:0 0 28px}
+  .lede strong{color:var(--txt);font-weight:600}
+  .badges{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:32px}
+  .badge{
+    font-size:12px;font-family:var(--mono);color:var(--muted);
+    background:var(--panel);border:1px solid var(--line);padding:5px 10px;border-radius:6px;
+  }
+  .badge b{color:var(--a);font-weight:600}
+  .cta{display:flex;flex-wrap:wrap;gap:12px}
+  .btn{
+    display:inline-flex;align-items:center;gap:9px;padding:12px 20px;border-radius:10px;
+    font-size:14px;font-weight:600;transition:.22s;border:1px solid transparent;cursor:pointer;
+  }
+  .btn-primary{background:var(--grad);color:#04120e;box-shadow:0 8px 28px rgba(0,229,160,.2)}
+  .btn-primary:hover{transform:translateY(-2px);box-shadow:0 12px 34px rgba(0,229,160,.32)}
+  .btn-ghost{border-color:var(--line2);color:var(--txt);background:rgba(255,255,255,.02)}
+  .btn-ghost:hover{border-color:var(--b);color:var(--b);background:rgba(59,157,255,.06)}
+  .btn svg{width:15px;height:15px;fill:currentColor}
+
+  /* 迷你行情卡 */
+  .terminal{
+    background:linear-gradient(160deg,var(--panel2),var(--bg2));border:1px solid var(--line2);
+    border-radius:16px;overflow:hidden;box-shadow:0 26px 70px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.02) inset;
+  }
+  .term-head{display:flex;align-items:center;gap:8px;padding:13px 16px;border-bottom:1px solid var(--line)}
+  .term-head i{width:9px;height:9px;border-radius:50%;display:block;background:#3a4a5e}
+  .term-head i:first-child{background:#ff5f57}.term-head i:nth-child(2){background:#febc2e}.term-head i:nth-child(3){background:#28c840}
+  .term-head .t{margin-left:10px;font-family:var(--mono);font-size:11.5px;color:var(--dim)}
+  .term-head .live{margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--a);letter-spacing:1px;display:flex;align-items:center;gap:6px}
+  .term-body{padding:14px 16px 16px}
+  .term-row{display:flex;align-items:baseline;gap:12px;margin-bottom:10px}
+  .term-row .price{font-family:var(--mono);font-size:25px;font-weight:700;color:var(--txt);letter-spacing:-.5px}
+  .term-row .chg{font-family:var(--mono);font-size:12.5px;color:var(--a)}
+  .term-row .sym{font-family:var(--mono);font-size:11px;color:var(--dim);margin-left:auto;letter-spacing:.8px}
+  #miniChart{width:100%;height:196px;display:block}
+  .term-foot{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+  .chip{font-family:var(--mono);font-size:10.5px;color:var(--dim);background:rgba(255,255,255,.03);border:1px solid var(--line);padding:3px 8px;border-radius:5px}
+  .chip.on{color:var(--a);border-color:rgba(0,229,160,.3);background:rgba(0,229,160,.06)}
+
+  /* ---------- 通用区块 ---------- */
+  section{padding:56px 0}
+  .sec-head{margin-bottom:32px}
+  .sec-kicker{font-family:var(--mono);font-size:11.5px;letter-spacing:1.6px;text-transform:uppercase;color:var(--a);margin-bottom:10px}
+  h2{font-size:clamp(24px,3vw,32px);margin:0 0 10px;letter-spacing:-.5px;font-weight:750}
+  .sec-head p{color:var(--muted);margin:0;max-width:700px;font-size:14.5px}
+
+  /* 数字条 */
+  .stats{
+    display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:var(--line);
+    border:1px solid var(--line);border-radius:14px;overflow:hidden;
+  }
+  .stat{background:var(--bg2);padding:20px 14px;text-align:center}
+  .stat .n{font-family:var(--mono);font-size:24px;font-weight:700;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;line-height:1.2}
+  .stat .l{font-size:11.5px;color:var(--dim);margin-top:5px}
+
+  /* 功能卡片 */
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .card{
+    background:linear-gradient(160deg,var(--panel),var(--bg2));border:1px solid var(--line);
+    border-radius:14px;padding:24px 22px;position:relative;overflow:hidden;transition:.25s;
+    opacity:0;transform:translateY(14px);
+  }
+  .card.in{opacity:1;transform:none}
+  .card::after{content:"";position:absolute;inset:0 0 auto;height:2px;background:var(--grad);transform:scaleX(0);transform-origin:left;transition:transform .35s}
+  .card:hover{transform:translateY(-4px);border-color:var(--line2);box-shadow:0 16px 40px rgba(0,0,0,.35)}
+  .card:hover::after{transform:scaleX(1)}
+  .ico{
+    width:38px;height:38px;border-radius:10px;display:grid;place-items:center;margin-bottom:16px;
+    background:rgba(0,229,160,.09);border:1px solid rgba(0,229,160,.2);
+  }
+  .ico svg{width:19px;height:19px;fill:none;stroke:var(--a);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .card:nth-child(2) .ico,.card:nth-child(5) .ico{background:rgba(59,157,255,.09);border-color:rgba(59,157,255,.22)}
+  .card:nth-child(2) .ico svg,.card:nth-child(5) .ico svg{stroke:var(--b)}
+  .card:nth-child(3) .ico,.card:nth-child(6) .ico{background:rgba(167,139,250,.09);border-color:rgba(167,139,250,.22)}
+  .card:nth-child(3) .ico svg,.card:nth-child(6) .ico svg{stroke:var(--purple)}
+  .card h3{font-size:16px;margin:0 0 9px;font-weight:650}
+  .card p{font-size:13.5px;color:var(--muted);margin:0 0 14px}
+  .tags{display:flex;flex-wrap:wrap;gap:6px}
+  .tag{font-family:var(--mono);font-size:10.5px;color:var(--dim);border:1px solid var(--line);background:rgba(255,255,255,.02);padding:3px 7px;border-radius:5px}
+
+  /* 界面导览 */
+  .layout-box{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:20px}
+  .mock{display:grid;grid-template-columns:1.9fr 1fr;gap:12px;min-height:280px}
+  .mock-col{display:flex;flex-direction:column;gap:10px}
+  .mock-bar{
+    display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--line);
+    border-radius:8px;background:var(--panel);font-family:var(--mono);font-size:10.5px;color:var(--dim)
+  }
+  .mock-bar b{color:var(--a);font-weight:600}
+  .mock-pane{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:14px;flex:1}
+  .mock-chart{
+    height:130px;border-radius:6px;position:relative;overflow:hidden;
+    background:repeating-linear-gradient(0deg,transparent,transparent 21px,rgba(255,255,255,.035) 22px);
+  }
+  .mock-chart::before{
+    content:"";position:absolute;inset:0;
+    background:linear-gradient(180deg,transparent 55%,rgba(0,229,160,.10));
+    clip-path:polygon(0 78%,10% 66%,20% 72%,30% 48%,40% 57%,50% 36%,60% 44%,70% 24%,80% 33%,90% 16%,100% 22%,100% 100%,0 100%);
+  }
+  .mock-chart::after{
+    content:"";position:absolute;left:0;right:0;top:38%;height:2px;
+    background:linear-gradient(90deg,transparent,var(--b),transparent);opacity:.75;
+  }
+  .mock-tabs{display:flex;gap:6px;margin-top:10px}
+  .mock-tabs span{font-size:10.5px;font-family:var(--mono);color:var(--dim);border:1px solid var(--line);padding:4px 8px;border-radius:5px}
+  .mock-tabs span.on{color:var(--a);border-color:rgba(0,229,160,.3);background:rgba(0,229,160,.06)}
+  .mock-side{display:flex;flex-direction:column;gap:10px}
+  .mock-side div{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:12px;font-size:11px;color:var(--dim)}
+  .mock-side div b{display:block;color:var(--muted);font-size:11.5px;margin-bottom:5px;font-weight:600}
+  .mock-side .hl{border-color:rgba(0,229,160,.28);background:rgba(0,229,160,.045)}
+  .mock-side .hl b{color:var(--a)}
+  .layout-cap{text-align:center;color:var(--dim);font-size:12px;margin-top:14px;font-family:var(--mono)}
+
+  /* 双栏：技术栈 / 快速开始 */
+  .two{display:grid;grid-template-columns:1fr 1.15fr;gap:20px}
+  .box{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:24px}
+  .box h3{font-size:16px;margin:0 0 16px;font-weight:650}
+  .kv{display:flex;flex-direction:column;gap:0}
+  .kv-row{display:flex;gap:14px;padding:11px 0;border-bottom:1px dashed var(--line);font-size:13.5px}
+  .kv-row:last-child{border-bottom:0}
+  .kv-row .k{width:100px;flex:none;color:var(--dim);font-family:var(--mono);font-size:12px}
+  .kv-row .v{color:var(--muted)}
+  .kv-row .v b{color:var(--txt);font-weight:600}
+  .code{
+    background:#070b10;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:14px;
+  }
+  .code-head{display:flex;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.02)}
+  .code-head span{font-family:var(--mono);font-size:11px;color:var(--dim)}
+  .copy{
+    margin-left:auto;background:transparent;border:1px solid var(--line2);color:var(--muted);
+    font-family:var(--mono);font-size:10.5px;padding:3px 9px;border-radius:5px;cursor:pointer;transition:.2s
+  }
+  .copy:hover{color:var(--a);border-color:var(--a)}
+  pre{margin:0;padding:14px 16px;overflow-x:auto;font-family:var(--mono);font-size:12.5px;line-height:1.85;color:#c9d6e5}
+  pre .c{color:var(--dim)}pre .g{color:var(--a)}pre .y{color:var(--gold)}pre .b{color:var(--b)}
+  .note{font-size:12.5px;color:var(--dim);margin-top:14px;padding-left:12px;border-left:2px solid var(--line2)}
+
+  /* 页脚 */
+  footer{border-top:1px solid var(--line);margin-top:40px;padding:30px 0 46px;background:rgba(8,12,18,.6)}
+  .foot{display:flex;align-items:center;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--dim)}
+  .foot a{color:var(--muted);transition:color .2s}
+  .foot a:hover{color:var(--a)}
+  .foot .sp{margin-left:auto;font-family:var(--mono);font-size:11.5px}
+
+  @media(max-width:900px){
+    .hero{grid-template-columns:1fr;gap:36px;padding:52px 0 40px}
+    .grid{grid-template-columns:repeat(2,1fr)}
+    .stats{grid-template-columns:repeat(3,1fr)}
+    .two{grid-template-columns:1fr}
+    .nav-links{display:none}
+  }
+  @media(max-width:560px){
+    .wrap{width:min(100% - 28px,1120px)}
+    .grid{grid-template-columns:1fr}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .mock{grid-template-columns:1fr}
+    .brand small{display:none}
+    .hero{padding:40px 0 32px}
+    section{padding:40px 0}
+  }
+  @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.card{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <div class="brand">
+      <span class="mark"><svg viewBox="0 0 32 32"><path d="M5 23l7-8 5 4 10-12" fill="none" stroke="#04120e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <span>KOS MONITOR</span><small>/ contract-market-trends</small>
+    </div>
+    <nav class="nav-links">
+      <a href="#features">功能</a>
+      <a href="#layout">界面</a>
+      <a href="#stack">技术栈</a>
+      <a href="#start">快速开始</a>
+    </nav>
+    <a class="nav-gh" href="https://github.com/koringz/QOS-monitor-contract-market-trends" target="_blank" rel="noopener noreferrer">
+      <svg viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+      GitHub
+    </a>
+  </div>
+</header>
+
+<main>
+  <!-- Hero -->
+  <div class="wrap hero">
+    <div>
+      <div class="eyebrow"><span class="dot"></span>Real-time Market Monitor</div>
+      <h1>实时 K 线监控、<br><em>交易信号与开单预测</em></h1>
+      <p class="lede">基于<strong>币安公共行情 API</strong>与<strong>腾讯财经 / 东方财富</strong>免费公开接口，把实时行情、技术指标、信号点位、逐仓模拟盘与条件回测预测收进同一个浏览器页面。<strong>无需 API Key，国内网络可直连。</strong></p>
+      <div class="badges">
+        <span class="badge"><b>◉</b> 免费 · 无 Key</span>
+        <span class="badge">WebSocket 实时</span>
+        <span class="badge">Canvas 绘图</span>
+        <span class="badge">Node.js 单依赖</span>
+        <span class="badge">本地日志落盘</span>
+      </div>
+      <div class="cta">
+        <a class="btn btn-primary" href="https://github.com/koringz/QOS-monitor-contract-market-trends" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+          查看源码
+        </a>
+        <a class="btn btn-ghost" href="#start">快速开始 →</a>
+        <a class="btn btn-ghost" href="https://koringz.github.io" target="_blank" rel="noopener noreferrer">返回博客</a>
+      </div>
+    </div>
+
+    <div class="terminal">
+      <div class="term-head">
+        <i></i><i></i><i></i>
+        <span class="t">BTCUSDT · 1m · chart</span>
+        <span class="live"><span class="dot"></span>LIVE</span>
+      </div>
+      <div class="term-body">
+        <div class="term-row">
+          <span class="price" id="demoPrice">—</span>
+          <span class="chg" id="demoChg">—</span>
+          <span class="sym">BINANCE · SPOT</span>
+        </div>
+        <canvas id="miniChart"></canvas>
+        <div class="term-foot">
+          <span class="chip on">MA 7/25</span><span class="chip on">EMA 7/25</span>
+          <span class="chip">RSI 14</span><span class="chip">SAR</span><span class="chip">VOL</span>
+          <span class="chip">15 周期</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 数字条 -->
+  <div class="wrap">
+    <div class="stats">
+      <div class="stat"><div class="n">15</div><div class="l">加密行情周期</div></div>
+      <div class="stat"><div class="n">20</div><div class="l">主流币下拉</div></div>
+      <div class="stat"><div class="n">20</div><div class="l">主流 A 股</div></div>
+      <div class="stat"><div class="n">8</div><div class="l">股票周期档</div></div>
+      <div class="stat"><div class="n">5000</div><div class="l">图表缓冲上限</div></div>
+      <div class="stat"><div class="n">1</div><div class="l">运行时依赖 ws</div></div>
+    </div>
+  </div>
+
+  <!-- 功能 -->
+  <section id="features">
+    <div class="wrap">
+      <div class="sec-head">
+        <div class="sec-kicker">01 / Features</div>
+        <h2>从行情到决策，一条链路</h2>
+        <p>行情接入、图表绘制、信号计算、模拟下单、条件回测与日志落盘全部自实现，不依赖任何付费数据服务或第三方图表库。</p>
+      </div>
+      <div class="grid">
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 3 6-8 3 3"/><path d="M3 21h18"/></svg></div>
+          <h3>Canvas 图表与指标</h3>
+          <p>原生 Canvas 绘制 K 线、成交量、目标价线与鼠标十字 tooltip；MA7/25、EMA7/25、RSI(14) 独立副图、Parabolic SAR 圆点均可单独开关。</p>
+          <div class="tags"><span class="tag">devicePixelRatio</span><span class="tag">指标缓存</span><span class="tag">UTC 对齐</span><span class="tag">向左回补</span></div>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M12 3v3M4.2 7.2l2.1 2.1M19.8 7.2l-2.1 2.1M3 14h3M18 14h3"/><circle cx="12" cy="14" r="4"/></svg></div>
+          <h3>服务端信号引擎</h3>
+          <p>EMA 趋势 + RSI 动量 + ATR 波动 + SAR 方向给出做多 / 做空 / 观望、评分与建议持仓时长；ATR 推导进场、止损、止盈点位，盈亏比 ≥ 1.5。</p>
+          <div class="tags"><span class="tag">signal-engine</span><span class="tag">ATR 点位</span><span class="tag">自动跟单</span></div>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/></svg></div>
+          <h3>逐仓多仓模拟盘</h3>
+          <p>Isolated 逐仓：每单独立冻结保证金、独立爆仓价与止盈止损，爆仓只亏该仓；支持开多 / 开空 / 限价挂单与自定义杠杆。</p>
+          <div class="tags"><span class="tag">positions[]</span><span class="tag">独立保证金</span><span class="tag">ROE / 浮盈</span></div>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+          <h3>开单预测与跟踪</h3>
+          <p>按持仓时长（15 分钟 / 半小时 / 1~14 小时）做条件回测，输出方向、挂单价、止盈止损、杠杆、仓位、预期盈亏、胜率与置信度；开跟踪后推送减仓 / 保本 / 加仓 / 到期信号。</p>
+          <div class="tags"><span class="tag">条件回测</span><span class="tag">单调队列</span><span class="tag">MFE / MAE</span></div>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg></div>
+          <h3>A 股趋势行情</h3>
+          <p>「股票」模式接入腾讯财经主源 / 东方财富备用，20 只主流 A 股下拉或 6 位代码回车即查；日 K / 周 K / 月 K 与分钟线共 8 档，15 秒刷新实时价。</p>
+          <div class="tags"><span class="tag">双源降级</span><span class="tag">涨红跌绿</span><span class="tag">结束日期分页</span></div>
+        </div>
+        <div class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M4 9h16M9 9v11"/></svg></div>
+          <h3>预警与数据落盘</h3>
+          <p>价格提醒（10% / 20% 快捷幅度取价）、Z-Score 波动报警、常驻提示条与桌面通知；价格按「品种 + 日期」分文件，K 线历史库自动合并 REST 与 tick 并回补缺口。</p>
+          <div class="tags"><span class="tag">JSONL</span><span class="tag">缺口回补</span><span class="tag">按时间段记录</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 界面导览 -->
+  <section id="layout">
+    <div class="wrap">
+      <div class="sec-head">
+        <div class="sec-kicker">02 / Layout</div>
+        <h2>单页工作台</h2>
+        <p>顶栏切模式与周期，左侧主区看图与下单，右侧侧栏集中提醒、信号、预警记录与日志。</p>
+      </div>
+      <div class="layout-box">
+        <div class="mock">
+          <div class="mock-col">
+            <div class="mock-bar"><b>主流币 / 股票 / 自定义</b><span>· 品种输入</span><span>· 周期</span><span>· 开始</span><span>· 最新价 / 涨跌幅</span></div>
+            <div class="mock-pane">
+              <div class="mock-chart"></div>
+              <div class="mock-tabs"><span class="on">模拟交易</span><span>实盘仓位监控</span><span>开单预测</span><span>自动跟单</span></div>
+            </div>
+          </div>
+          <div class="mock-side">
+            <div class="hl"><b>价格提醒</b>向上突破 / 向下跌破 · 快捷幅度</div>
+            <div><b>波动报警</b>Z-Score · 短时涨跌 · 成交量突增</div>
+            <div><b>交易信号</b>评分 · 级别 · 建议持仓时长 · ATR 点位</div>
+            <div><b>开单预警记录</b>按小时分组 · 今日 / 近 1 小时筛选</div>
+            <div><b>状态 / 日志</b>订阅状态 · 运行日志</div>
+          </div>
+        </div>
+        <div class="layout-cap">// 随浏览器百分比伸缩 · 顶栏 sticky · 面板内部滚动</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 技术栈 / 快速开始 -->
+  <section id="stack">
+    <div class="wrap two">
+      <div class="box" id="start">
+        <h3>快速开始</h3>
+        <div class="code">
+          <div class="code-head"><span>bash</span><button class="copy" id="copyBtn" type="button">复制</button></div>
+          <pre><span class="c"># 1. 安装依赖（仅 ws 一个运行时依赖）</span>
+npm install
+
+<span class="c"># 2. 启动</span>
+<span class="g">npm start</span>
+<span class="c"># 或：node server/index.js</span>
+
+<span class="c"># 3. 打开浏览器</span>
+<span class="y">http://localhost:3000</span></pre>
+        </div>
+        <div class="note">环境要求 Node.js ≥ 14.18（推荐 18+，已在 v20 / v22 验证）。默认端口 3000，可用 <code>PORT=3001 npm start</code> 修改。<b>无需 Key，无需配置代理</b>；启动后服务端会自行连接币安公共 WebSocket 并持续补全本地历史。</div>
+      </div>
+      <div class="box">
+        <h3>技术栈与数据源</h3>
+        <div class="kv">
+          <div class="kv-row"><span class="k">运行时</span><span class="v"><b>Node.js</b> · 原生 HTTP 服务 + <b>ws</b> WebSocket（前后端实时通道）</span></div>
+          <div class="kv-row"><span class="k">前端</span><span class="v"><b>原生 JavaScript + Canvas</b> · 无框架、无图表库、无构建步骤</span></div>
+          <div class="kv-row"><span class="k">加密行情</span><span class="v"><b>币安公共数据</b> · <code>data-stream.binance.vision</code> WS + <code>data-api.binance.vision</code> REST</span></div>
+          <div class="kv-row"><span class="k">A 股行情</span><span class="v"><b>腾讯财经</b>主源 / <b>东方财富</b>备用，免费公开接口 + 自动降级</span></div>
+          <div class="kv-row"><span class="k">周期</span><span class="v">加密 <b>15 档</b>（1m ~ 1M）；股票 <b>8 档</b>（1m ~ 月K，默认日K）</span></div>
+          <div class="kv-row"><span class="k">历史</span><span class="v">REST 分页预拉 1000 根 · 左拖按需回补 · <b>MAX_BUFFER 5000</b> · JSONL 本地历史库</span></div>
+          <div class="kv-row"><span class="k">落盘</span><span class="v"><code>log/</code> 价格与历史库 · <code>waring-log/</code> 预警 · 交易事件 JSONL</span></div>
+          <div class="kv-row"><span class="k">文档</span><span class="v"><b>13 份 Markdown</b> · 架构 / API / 配置 / 功能 / 数据日志 / 部署 / 排障</span></div>
+        </div>
+        <div class="note">项目名与包名统一为 <code>kos-monitor</code>，数据源已从早期需要 Key 的 QOS 行情换成币安官方公共数据域名 <code>*.binance.vision</code>，规避国内 DNS 污染导致的 502。</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <a href="https://koringz.github.io" target="_blank" rel="noopener noreferrer">← koringz 个人博客</a>
+    <a href="https://github.com/koringz/QOS-monitor-contract-market-trends" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+    <a href="https://github.com/koringz" target="_blank" rel="noopener noreferrer">@koringz</a>
+    <span class="sp">KOS MONITOR · 免费公共行情 · 仅供研究，不构成投资建议</span>
+  </div>
+</footer>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ---- 装饰性迷你 K 线（确定性生成，无网络请求） ---- */
+  var canvas = document.getElementById('miniChart');
+  if (canvas && canvas.getContext) {
+    var ctx = canvas.getContext('2d');
+    var seed = 20261217;
+    function rnd() { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }
+    var bars = [], base = 44800, n = 62;
+    for (var i = 0; i < n; i++) {
+      var drift = Math.sin(i / 7) * 42 + Math.sin(i / 2.7) * 16;
+      var o = base + drift + (rnd() - .5) * 55;
+      var c = o + (rnd() - .46) * 95;
+      var h = Math.max(o, c) + rnd() * 38;
+      var l = Math.min(o, c) - rnd() * 38;
+      bars.push({ o: o, c: c, h: h, l: l, v: rnd() });
+      base = c * .16 + base * .84;
+    }
+    function ma(arr, p) {
+      return arr.map(function (_, i) {
+        var s = 0, k = 0;
+        for (var j = Math.max(0, i - p + 1); j <= i; j++) { s += arr[j]; k++; }
+        return s / k;
+      });
+    }
+    var closes = bars.map(function (b) { return b.c; });
+    var ma7 = ma(closes, 7), ma25 = ma(closes, 25);
+
+    function draw() {
+      var ratio = window.devicePixelRatio || 1;
+      var w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!w || !h) return;
+      canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio);
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      var padT = 8, padB = 22, plotH = h - padT - padB, volH = 22;
+      var hi = -Infinity, lo = Infinity;
+      bars.forEach(function (b) { hi = Math.max(hi, b.h); lo = Math.min(lo, b.l); });
+      var range = hi - lo || 1;
+      var priceTop = hi + range * .08, priceBot = lo - range * .08;
+      var Y = function (p) { return padT + (priceTop - p) / (priceTop - priceBot) * (plotH - volH); };
+      var step = w / bars.length, bw = Math.max(2, step * .58);
+
+      /* 网格 */
+      ctx.strokeStyle = 'rgba(255,255,255,.045)'; ctx.lineWidth = 1;
+      for (var g = 0; g <= 4; g++) {
+        var gy = padT + g * (plotH - volH) / 4;
+        ctx.beginPath(); ctx.moveTo(0, gy + .5); ctx.lineTo(w, gy + .5); ctx.stroke();
+      }
+      /* 成交量 */
+      bars.forEach(function (b, i) {
+        ctx.fillStyle = b.c >= b.o ? 'rgba(0,229,160,.30)' : 'rgba(255,92,124,.30)';
+        var vh = b.v * volH;
+        ctx.fillRect(i * step + (step - bw) / 2, h - padB - vh + 2, bw, vh);
+      });
+      /* 蜡烛 */
+      bars.forEach(function (b, i) {
+        var up = b.c >= b.o;
+        var col = up ? '#00e5a0' : '#ff5c7c';
+        var x = i * step + step / 2;
+        ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(x + .5, Y(b.h)); ctx.lineTo(x + .5, Y(b.l)); ctx.stroke();
+        var yo = Y(b.o), yc = Y(b.c);
+        ctx.fillRect(x - bw / 2, Math.min(yo, yc), bw, Math.max(1.4, Math.abs(yc - yo)));
+      });
+      /* 均线 */
+      function line(arr, color) {
+        ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.beginPath();
+        arr.forEach(function (v, i) {
+          var x = i * step + step / 2, y = Y(v);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      }
+      line(ma7, 'rgba(240,185,11,.9)');
+      line(ma25, 'rgba(167,139,250,.9)');
+      /* 时间轴 */
+      ctx.fillStyle = 'rgba(99,118,141,.9)'; ctx.font = '10px monospace';
+      ['09:30', '10:10', '10:50', '11:30'].forEach(function (t, i) {
+        ctx.fillText(t, i * (w / 4) + 2, h - 5);
+      });
+    }
+    draw();
+    var rt;
+    window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(draw, 120); });
+
+    var last = bars[bars.length - 1].c, first = bars[0].o;
+    var pEl = document.getElementById('demoPrice'), cEl = document.getElementById('demoChg');
+    if (pEl) pEl.textContent = last.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (cEl) {
+      var pct = (last - first) / first * 100;
+      cEl.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
+      cEl.style.color = pct >= 0 ? '#00e5a0' : '#ff5c7c';
+    }
+  }
+
+  /* ---- 卡片入场 ---- */
+  var cards = document.querySelectorAll('.card');
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e, i) {
+        if (e.isIntersecting) {
+          var el = e.target;
+          setTimeout(function () { el.classList.add('in'); }, (i % 3) * 70);
+          io.unobserve(el);
+        }
+      });
+    }, { threshold: .12 });
+    cards.forEach(function (c) { io.observe(c); });
+  } else {
+    cards.forEach(function (c) { c.classList.add('in'); });
+  }
+
+  /* ---- 复制命令 ---- */
+  var btn = document.getElementById('copyBtn');
+  if (btn) {
+    btn.addEventListener('click', function () {
+      var text = 'npm install\nnpm start\n# http://localhost:3000';
+      var done = function () { btn.textContent = '已复制'; setTimeout(function () { btn.textContent = '复制'; }, 1600); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, fallback);
+      } else { fallback(); }
+      function fallback() {
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); done(); } catch (err) { btn.textContent = '手动复制'; }
+        document.body.removeChild(ta);
+      }
+    });
+  }
+})();
+</script>
+</body>
+</html>
